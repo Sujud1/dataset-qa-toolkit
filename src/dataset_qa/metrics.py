@@ -111,12 +111,16 @@ def compute_metrics(
 
     buckets = {b: int((boxes.size_bucket == b).sum()) for b in ("small", "medium", "large")}
 
-    nonzero = cc[cc["count"] > 0]["count"]
+    # Imbalance is measured over the declared classes; boxes with unknown ids
+    # are already reported as errors by the checks.
+    known = cc[cc.class_id.isin(ds.classes)] if ds.classes else cc
+    present = known[known["count"] > 0]
+    nonzero = present["count"]
     ratio = float(nonzero.max() / nonzero.min()) if len(nonzero) else 0.0
 
     warnings: list[str] = []
     if len(nonzero) >= 2 and ratio > imbalance_threshold:
-        top, low = cc.iloc[0], cc[cc["count"] > 0].iloc[-1]
+        top, low = present.iloc[0], present.iloc[-1]
         warnings.append(
             f"Class imbalance: '{top.class_name}' has {ratio:.1f}x more boxes than '{low.class_name}' "
             f"({top['count']} vs {low['count']}; threshold {imbalance_threshold:g}x)."
@@ -125,7 +129,7 @@ def compute_metrics(
         if r.count == 0:
             warnings.append(f"Class '{r.class_name}' has no annotations at all.")
         elif r.count < min_samples:
-            warnings.append(f"Class '{r.class_name}' has only {r.count} boxes (< {min_samples}).")
+            warnings.append(f"Class '{r.class_name}' has only {r.count} box{'es' if r.count != 1 else ''} (< {min_samples}).")
     n_boxes = sum(buckets.values())
     if n_boxes:
         for b, n in buckets.items():

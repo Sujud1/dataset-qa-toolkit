@@ -53,6 +53,20 @@ def test_imbalance_and_gap_warnings(tmp_path):
     assert m.imbalance_ratio == pytest.approx(30.0)
 
 
+def test_unknown_class_ids_do_not_drive_imbalance(tmp_path):
+    imgs = {f"i{k}.jpg": [(0, [1, 1, 50, 50]), (1, [60, 1, 30, 30])] for k in range(12)}
+    write_coco(tmp_path, imgs)
+    import json
+
+    p = tmp_path / "annotations.json"
+    coco = json.loads(p.read_text())
+    coco["annotations"].append({"id": 999, "image_id": 1, "category_id": 7, "bbox": [1, 1, 5, 5]})
+    p.write_text(json.dumps(coco))
+    m = compute_metrics(load_dataset(tmp_path), min_samples=1)
+    assert m.imbalance_ratio == pytest.approx(1.0)
+    assert "class_7" in set(m.class_counts.class_name)
+
+
 def test_no_warning_when_balanced(clean_coco):
     m = compute_metrics(load_dataset(clean_coco), min_samples=1)
     assert not any("imbalance" in w.lower() for w in m.warnings)

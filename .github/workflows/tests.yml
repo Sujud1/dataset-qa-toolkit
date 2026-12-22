@@ -1,0 +1,102 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / py${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+            pyproject.toml
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+          python -m pip install -e .
+
+      - name: Tests with coverage
+        run: python -m pytest --cov=dataset_qa --cov-report=term --cov-report=xml
+
+      - name: Smoke test (qa check on the sample, expects exit code 1)
+        shell: bash
+        run: |
+          set +e
+          qa check data/sample -f coco -o out/issues.csv
+          code=$?
+          set -e
+          echo "qa check exited with $code"
+          if [ "$code" -ne 1 ]; then
+            echo "::error::expected exit code 1 (planted errors in data/sample), got $code"
+            exit 1
+          fi
+          test -s out/issues.csv
+
+      - name: Upload coverage report
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml
+
+  coverage-badge:
+    # Publishes coverage.json to the 'badges' branch; the README badge reads it via shields.io.
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: coverage-xml
+
+      - name: Build badge JSON
+        run: |
+          python - <<'PY'
+          import json
+          import xml.etree.ElementTree as ET
+
+          pct = float(ET.parse("coverage.xml").getroot().get("line-rate")) * 100
+          color = "brightgreen" if pct >= 90 else "green" if pct >= 75 else "yellow" if pct >= 60 else "red"
+          badge = {"schemaVersion": 1, "label": "coverage", "message": f"{pct:.0f}%", "color": color}
+          json.dump(badge, open("coverage.json", "w"))
+          print(badge)
+          PY
+
+      - name: Push to badges branch
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir publish && mv coverage.json publish/ && cd publish
+          git init -q -b badges
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add coverage.json
+          git commit -q -m "coverage badge for ${GITHUB_SHA::7}"
+          git push -f -q "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" badges

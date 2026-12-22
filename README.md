@@ -1,5 +1,8 @@
 # dataset-qa-toolkit
 
+[![tests](https://github.com/Sujud1/dataset-qa-toolkit/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Sujud1/dataset-qa-toolkit/actions/workflows/tests.yml)
+[![coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Sujud1/dataset-qa-toolkit/badges/coverage.json)](https://github.com/Sujud1/dataset-qa-toolkit/actions/workflows/tests.yml)
+
 A command-line tool for quality checks on object-detection datasets: images with bounding boxes in **COCO JSON** or **YOLO txt** format.
 
 Before you train a detector, it answers these questions:
@@ -56,7 +59,7 @@ The report ends with a class table and the full list of issues.
 
 ## Quick start
 
-Requires Python 3.10+ (developed on 3.13).
+Requires Python 3.10+. CI tests 3.11, 3.12 and 3.13 on Ubuntu and Windows. It installs the headless OpenCV build (`opencv-python-headless`), because the tool never opens a window.
 
 ```bash
 git clone https://github.com/Sujud1/dataset-qa-toolkit.git
@@ -207,6 +210,8 @@ pytest --cov=dataset_qa      # with coverage (~94%)
 ```
 
 Every module has its own test file. The tests build tiny datasets in temporary folders and use a fake face detector, so they run offline. Two extra tests run the real YuNet model on the sample photos, and they are skipped unless the model is already cached.
+
+CI ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)) runs the suite with coverage on every push and pull request to `main`. It also runs `qa check data/sample -f coco` as a smoke test, which must exit with code 1 because of the planted errors. On `main`, the coverage figure is published to the `badges` branch for the badge above.
 
 ## Project layout
 

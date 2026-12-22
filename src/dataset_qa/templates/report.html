@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }}</title>
+<style>
+  :root {
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+    --hair: #e7e7e7; --ring: rgba(11,11,11,0.10);
+    --error: #dc3c3d; --warning: #fbb315; --good: #0aac23; --accent: #257de0;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 40px 0 12px; }
+  .sub { color: var(--ink-2); margin: 0; }
+  .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 16px 18px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 24px; }
+  .tile .label { color: var(--ink-2); font-size: 13px; }
+  .tile .value { font-size: 28px; font-weight: 600; }
+  .gaps { list-style: none; margin: 0; padding: 0; }
+  .gaps li { padding: 8px 0; border-bottom: 1px solid var(--hair); display: flex; gap: 10px; align-items: baseline; }
+  .gaps li:last-child { border-bottom: 0; }
+  .badge { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600;
+           padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+  .badge.error { background: var(--error); color: #fff; }
+  .badge.warning { background: var(--warning); color: #0b0b0b; }
+  .badge.ok { background: var(--good); color: #fff; }
+  .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(500px, 1fr)); gap: 16px; }
+  .charts img { width: 100%; height: auto; display: block; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--hair); vertical-align: top; }
+  th { color: var(--ink-2); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .scroll { max-height: 480px; overflow: auto; }
+  .previews { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .previews figure { margin: 0; }
+  .previews img { width: 100%; border-radius: 6px; display: block; }
+  .previews figcaption { font-size: 12px; color: var(--ink-2); margin-top: 6px; }
+  code { font-size: 12px; }
+  footer { margin-top: 48px; color: var(--ink-2); font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>{{ title }}</h1>
+  <p class="sub">{{ fmt | upper }} dataset · generated {{ generated }} · dataset-qa-toolkit {{ version }}</p>
+
+  <section class="tiles">
+    <div class="card tile"><div class="label">Images</div><div class="value">{{ m.n_images }}</div></div>
+    <div class="card tile"><div class="label">Boxes</div><div class="value">{{ m.n_annotations }}</div></div>
+    <div class="card tile"><div class="label">Classes</div><div class="value">{{ m.n_classes }}</div></div>
+    <div class="card tile"><div class="label">Errors</div><div class="value">{{ n_err }}</div></div>
+    <div class="card tile"><div class="label">Warnings</div><div class="value">{{ n_warn }}</div></div>
+    <div class="card tile"><div class="label">Files with issues</div><div class="value">{{ bad_images }}</div></div>
+  </section>
+
+  <h2>Gaps in the data</h2>
+  <div class="card">
+    <ul class="gaps">
+      {% for w in warnings %}
+      <li><span class="badge warning">! gap</span><span>{{ w }}</span></li>
+      {% endfor %}
+      {% for r in summary_rows %}
+      <li><span class="badge {{ r.severity }}">{{ '✕' if r.severity == 'error' else '!' }} {{ r.severity }}</span>
+          <span><strong>{{ r['count'] }}</strong> × <code>{{ r.check }}</code>: {{ r.description }}</span></li>
+      {% endfor %}
+      {% if not warnings and not summary_rows %}
+      <li><span class="badge ok">✓ ok</span><span>No issues and no coverage gaps found.</span></li>
+      {% endif %}
+    </ul>
+  </div>
+
+  <h2>Charts</h2>
+  <div class="charts">
+    {% for c in charts %}
+    <div class="card"><img src="{{ c.src }}" alt="{{ c.label }} chart"></div>
+    {% endfor %}
+  </div>
+
+  <h2>Classes</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>Class</th><th class="num">Id</th><th class="num">Boxes</th><th class="num">Share</th><th class="num">Images</th><th>Status</th></tr></thead>
+      <tbody>
+      {% for r in class_rows %}
+      <tr><td>{{ r.class_name }}</td><td class="num">{{ r.class_id }}</td><td class="num">{{ r['count'] }}</td>
+          <td class="num">{{ '%.1f%%' % (100 * r.share) }}</td><td class="num">{{ r.images }}</td>
+          <td>{% if r['count'] == 0 %}<span class="badge error">✕ none</span>{% elif r['count'] < min_samples %}<span class="badge warning">! few</span>{% else %}<span class="badge ok">✓ ok</span>{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if previews %}
+  <h2>Images with errors</h2>
+  <p class="sub">Boxes drawn in red are outside the image or have no area. The first {{ previews | length }} files with errors are shown.</p>
+  <div class="previews" style="margin-top:12px">
+    {% for p in previews %}
+    <figure class="card"><img src="{{ p.src }}" alt="{{ p.file_name }}">
+      <figcaption><strong>{{ p.file_name }}</strong><br>{{ p.checks | join(', ') }}</figcaption></figure>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <h2>All issues</h2>
+  <div class="card">
+    {% if issue_rows %}
+    <div class="scroll">
+    <table>
+      <thead><tr><th>Severity</th><th>Check</th><th>File</th><th>Detail</th></tr></thead>
+      <tbody>
+      {% for r in issue_rows %}
+      <tr><td><span class="badge {{ r.severity }}">{{ '✕' if r.severity == 'error' else '!' }} {{ r.severity }}</span></td>
+          <td><code>{{ r.check }}</code></td><td>{{ r.file_name }}</td><td>{{ r.detail }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% if n_issues > max_issue_rows %}<p class="sub">Showing {{ max_issue_rows }} of {{ n_issues }}; see the CSV from <code>qa check</code> for the rest.</p>{% endif %}
+    {% else %}
+    <p class="sub">No issues found.</p>
+    {% endif %}
+  </div>
+
+  <footer>Generated by dataset-qa-toolkit. Checks: {{ descriptions | length }}.</footer>
+</main>
+</body>
+</html>
